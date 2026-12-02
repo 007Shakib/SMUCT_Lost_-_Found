@@ -1,5 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-
 class UserModel {
   final String userId;
   String name;
@@ -36,8 +34,8 @@ class UserModel {
   factory UserModel.fromMap(Map<String, dynamic> map, String id) {
     DateTime? parsedCreatedAt;
     if (map['createdAt'] != null) {
-      if (map['createdAt'] is Timestamp) {
-        parsedCreatedAt = (map['createdAt'] as Timestamp).toDate();
+      if (map['createdAt'] is DateTime) {
+        parsedCreatedAt = map['createdAt'] as DateTime;
       } else if (map['createdAt'] is String) {
         parsedCreatedAt = DateTime.tryParse(map['createdAt']);
       }

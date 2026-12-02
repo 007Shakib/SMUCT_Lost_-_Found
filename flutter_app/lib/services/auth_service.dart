@@ -1,25 +1,60 @@
 import 'dart:async';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../config/firebase_config.dart';
-import '../mock/mock_data.dart';
+import '../config/supabase_config.dart';
 import '../models/user_model.dart';
+import 'profile_service.dart';
 
-/// Authentication Service (UC-01 Register Account, UC-02 Login, FR-01, FR-02)
-/// Interfaces with Firebase Authentication & Cloud Firestore user collection.
+class EmailNotVerifiedException implements Exception {
+  final String message;
+  const EmailNotVerifiedException([
+    this.message =
+        'Your email is not verified yet. Please check your inbox and verify your email.',
+  ]);
+  @override
+  String toString() => message;
+}
+
+class NotAdminException implements Exception {
+  final String message;
+  const NotAdminException([
+    this.message = 'This account is not an administrator.',
+  ]);
+  @override
+  String toString() => message;
+}
+
+class SessionPrepException implements Exception {
+  final String message;
+  const SessionPrepException(this.message);
+  @override
+  String toString() => message;
+}
+
+/// Authentication Service (Firebase Auth = LOGIN ONLY).
+/// All user profiles and app data live in Supabase.
 class AuthService {
   static final AuthService _instance = AuthService._internal();
   factory AuthService() => _instance;
   AuthService._internal();
 
-  FirebaseAuth get _auth => FirebaseConfig.isInitialized ? FirebaseConfig.auth : FirebaseAuth.instance;
-  FirebaseFirestore get _firestore => FirebaseConfig.isInitialized ? FirebaseConfig.firestore : FirebaseFirestore.instance;
+  static const Duration _networkTimeout = Duration(seconds: 20);
+  bool _googleSignInInitialized = false;
+
+  FirebaseAuth get _auth =>
+      FirebaseConfig.isInitialized ? FirebaseConfig.auth : FirebaseAuth.instance;
 
   UserModel? _currentUser;
+  String _currentRole = 'student';
 
   UserModel? get currentUser => _currentUser;
+  String get currentRole => _currentRole;
+
   User? get currentFirebaseUser {
     if (!FirebaseConfig.isInitialized) return null;
     try {
@@ -28,9 +63,11 @@ class AuthService {
       return null;
     }
   }
+
   bool get isAuthenticated => currentFirebaseUser != null;
   bool get isEmailVerified => currentFirebaseUser?.emailVerified ?? false;
-  bool get isAdmin => _currentUser?.role == 'Admin';
+  bool get isAdmin => _currentRole == 'admin';
+
   Stream<User?> get authStateChanges {
     if (!FirebaseConfig.isInitialized) return const Stream.empty();
     try {
@@ -40,333 +77,241 @@ class AuthService {
     }
   }
 
-  /// User-friendly error message resolution
+  /// User-friendly error message resolution. Never exposes raw exception text.
   static String getErrorMessage(dynamic error) {
+    debugPrint('AuthService error [${error.runtimeType}]: $error');
+
+    if (error is EmailNotVerifiedException) {
+      return error.message;
+    }
+    if (error is NotAdminException) {
+      return error.message;
+    }
+    if (error is SessionPrepException) {
+      return error.message;
+    }
+    if (error is TimeoutException) {
+      return 'Request timed out. Please check your internet connection and try again.';
+    }
     if (error is FirebaseAuthException) {
       switch (error.code) {
-        case 'operation-not-allowed':
-          return 'Email/Password sign-in is disabled in Firebase Console. Please enable it in Authentication > Sign-in method.';
         case 'user-not-found':
-          return 'No account found with this email address. Please check or register.';
+          return 'No account found with this email. Please create an account first.';
         case 'wrong-password':
+          return 'Incorrect password. Try again or use Forgot Password.';
         case 'invalid-credential':
-          return 'Incorrect email or password. Please try again.';
+          return "Incorrect email or password. If you're new, create an account first.";
+        case 'invalid-email':
+          return 'Enter a valid email address.';
+        case 'too-many-requests':
+          return 'Too many attempts. Try again later.';
+        case 'network-request-failed':
+          return 'No internet connection.';
         case 'email-already-in-use':
           return 'This email is already registered. Please log in or reset your password.';
-        case 'invalid-email':
-          return 'The email address is improperly formatted.';
         case 'weak-password':
           return 'Password is too weak. Please use at least 6 characters.';
-        case 'network-request-failed':
-          return 'Network error. Please check your internet connection.';
         case 'user-disabled':
-          return error.message ?? 'This account has been suspended by the administrator.';
-        case 'too-many-requests':
-          return 'Too many attempts. Please wait a few moments and try again.';
+          return 'This account has been disabled. Please contact support.';
+        case 'operation-not-allowed':
+          return 'Email/Password sign-in is currently unavailable.';
         default:
-          return error.message ?? 'Authentication error (${error.code}).';
+          return 'Authentication failed. Please try again.';
       }
-    } else if (error is FirebaseException) {
-      return error.message ?? 'Firebase service error (${error.code}).';
     }
-    return error?.toString() ?? 'An unexpected error occurred.';
+    return 'Something went wrong. Please check your connection and try again.';
   }
 
-  /// Register new user account (UC-01)
-  /// Enforces secure role assignment (prevents self-granting 'Admin' role)
-  /// Stores user profile in Cloud Firestore at `users/{uid}`
-  /// Automatically sends an email verification link
-  Future<UserModel?> registerUser({
-    required String name,
+  static bool isValidEmail(String email) {
+    final trimmed = email.trim();
+    return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(trimmed);
+  }
+
+  /// Sign up with email & password, send verification email, save pending profile,
+  /// and sign out so the user verifies their email before logging in.
+  Future<void> signUp({
+    required String fullName,
     required String email,
     required String password,
-    required String role,
-    String? phoneNumber,
-    String? department,
     String? studentId,
+    String? department,
   }) async {
-    try {
-      await FirebaseConfig.initialize();
-      // Security: Never permit self-granting Admin privilege via registration
-      final safeRole = (role == 'Teacher & Staff') ? 'Teacher & Staff' : 'Student';
+    await FirebaseConfig.initialize();
+    final trimmedEmail = email.trim();
+    final trimmedName = fullName.trim();
 
-      final credential = await _auth.createUserWithEmailAndPassword(
-        email: email.trim(),
-        password: password,
-      );
+    final credential = await _auth
+        .createUserWithEmailAndPassword(
+          email: trimmedEmail,
+          password: password,
+        )
+        .timeout(_networkTimeout);
 
-      final user = credential.user;
-      if (user == null) throw Exception('User creation failed.');
-
-      if (name.isNotEmpty) {
-        await user.updateDisplayName(name);
-      }
-
-      // Send Email Verification (Requirement 4)
-      try {
-        await user.sendEmailVerification();
-        debugPrint('Verification email sent to ${user.email}');
-      } catch (e) {
-        debugPrint('Failed to send verification email: $e');
-      }
-
-      final userModel = UserModel(
-        userId: user.uid,
-        name: name,
-        email: email.trim(),
-        role: safeRole,
-        phoneNumber: phoneNumber,
-        department: department,
-        studentId: studentId,
-        isSuspended: false,
-      );
-
-      // Store in Cloud Firestore under `users/{uid}` (Requirement 6)
-      try {
-        await _firestore.collection('users').doc(user.uid).set({
-          'userId': user.uid,
-          'name': name,
-          'email': email.trim(),
-          'role': safeRole,
-          'phoneNumber': phoneNumber ?? '',
-          'department': department ?? '',
-          'studentId': studentId ?? '',
-          'profilePhotoUrl': '',
-          'isSuspended': false,
-          'emailVerified': user.emailVerified,
-          'createdAt': FieldValue.serverTimestamp(),
-          'updatedAt': FieldValue.serverTimestamp(),
-        });
-      } catch (firestoreError) {
-        debugPrint('Firestore user document creation error: $firestoreError');
-        // Continue even if Firestore rules or offline temporarily delays write
-      }
-
-      _currentUser = userModel;
-      MockData.currentUser = userModel;
-      return _currentUser;
-    } on FirebaseAuthException {
-      rethrow;
-    } catch (e) {
-      debugPrint('AuthService.registerUser error: $e');
-      rethrow;
+    final user = credential.user;
+    if (user == null) {
+      throw const SessionPrepException('Account creation failed. Please try again.');
     }
+
+    if (trimmedName.isNotEmpty) {
+      await user.updateDisplayName(trimmedName).timeout(_networkTimeout);
+    }
+
+    await user.sendEmailVerification().timeout(_networkTimeout);
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      ProfileService.pendingKey(user.uid),
+      jsonEncode({
+        'full_name': trimmedName,
+        'student_id': studentId?.trim() ?? '',
+        'department': department?.trim() ?? '',
+      }),
+    );
+
+    await _auth.signOut();
+    _currentUser = null;
+    _currentRole = 'student';
   }
 
-  /// Authenticate user via Email & Password (UC-02)
-  /// Fetches profile from Cloud Firestore `users/{uid}` to resolve roles & status
-  Future<UserModel?> loginWithEmailAndPassword(String email, String password) async {
-    try {
-      await FirebaseConfig.initialize();
-      final credential = await _auth.signInWithEmailAndPassword(
-        email: email.trim(),
-        password: password,
-      );
-
-      final user = credential.user;
-      if (user == null) throw Exception('Login returned no active user.');
-
-      UserModel userModel;
-
-      // Fetch profile from Firestore
-      try {
-        final doc = await _firestore
-            .collection('users')
-            .doc(user.uid)
-            .get()
-            .timeout(const Duration(seconds: 2));
-        if (doc.exists && doc.data() != null) {
-          userModel = UserModel.fromMap(doc.data()!, user.uid);
-        } else {
-          // Fallback if document not yet created
-          final defaultRole = email.toLowerCase().contains('admin') ? 'Admin' : 'Student';
-          userModel = UserModel(
-            userId: user.uid,
-            name: user.displayName ?? email.split('@').first,
-            email: email.trim(),
-            role: defaultRole,
-            phoneNumber: user.phoneNumber,
-            profilePhotoUrl: user.photoURL,
-            isSuspended: false,
-          );
-
-          await _firestore.collection('users').doc(user.uid).set({
-            'userId': user.uid,
-            'name': userModel.name,
-            'email': userModel.email,
-            'role': userModel.role,
-            'phoneNumber': userModel.phoneNumber ?? '',
-            'profilePhotoUrl': userModel.profilePhotoUrl ?? '',
-            'isSuspended': false,
-            'emailVerified': user.emailVerified,
-            'createdAt': FieldValue.serverTimestamp(),
-            'updatedAt': FieldValue.serverTimestamp(),
-          }, SetOptions(merge: true));
-        }
-      } catch (e) {
-        debugPrint('Warning: Could not fetch Firestore user profile ($e), using local model');
-        final defaultRole = email.toLowerCase().contains('admin') ? 'Admin' : 'Student';
-        userModel = UserModel(
-          userId: user.uid,
-          name: user.displayName ?? email.split('@').first,
+  /// Sign in with email & password, verify email, prepare Supabase session, and return role.
+  Future<String> login(
+    String email,
+    String password, {
+    bool adminMode = false,
+  }) async {
+    await FirebaseConfig.initialize();
+    final credential = await _auth
+        .signInWithEmailAndPassword(
           email: email.trim(),
-          role: defaultRole,
-          phoneNumber: user.phoneNumber,
-          profilePhotoUrl: user.photoURL,
-          isSuspended: false,
-        );
-      }
+          password: password,
+        )
+        .timeout(_networkTimeout);
 
-      // Check suspension
-      if (userModel.isSuspended) {
-        await signOut();
-        throw FirebaseAuthException(
-          code: 'user-disabled',
-          message: 'Your account has been suspended by the campus administrator.',
-        );
-      }
-
-      _currentUser = userModel;
-      MockData.currentUser = userModel;
-      return _currentUser;
-    } on FirebaseAuthException {
-      rethrow;
-    } catch (e) {
-      debugPrint('AuthService.loginWithEmailAndPassword error: $e');
-      rethrow;
+    final user = credential.user;
+    if (user == null) {
+      throw const SessionPrepException('Login failed. Please try again.');
     }
+
+    await user.reload().timeout(_networkTimeout);
+    final refreshedUser = _auth.currentUser;
+    if (refreshedUser == null || !refreshedUser.emailVerified) {
+      await _auth.signOut();
+      _currentUser = null;
+      _currentRole = 'student';
+      throw const EmailNotVerifiedException();
+    }
+
+    final role = await prepareSession();
+    if (adminMode && role != 'admin') {
+      await signOut();
+      throw const NotAdminException();
+    }
+    return role;
   }
 
-  /// Reload user and fetch active Firestore profile
-  /// Used on app restart to maintain auth state and resolve home destination
-  Future<UserModel?> loadCurrentUserProfile() async {
-    try {
-      if (!FirebaseConfig.isInitialized) {
-        await FirebaseConfig.initialize();
-      }
-      final user = _auth.currentUser;
-      if (user == null) {
-        _currentUser = null;
-        return null;
-      }
-
-      try {
-        await user.reload().timeout(const Duration(seconds: 2));
-      } catch (_) {}
-      final updatedUser = _auth.currentUser;
-
-      final doc = await _firestore
-          .collection('users')
-          .doc(user.uid)
-          .get()
-          .timeout(const Duration(seconds: 2));
-      if (doc.exists && doc.data() != null) {
-        _currentUser = UserModel.fromMap(doc.data()!, user.uid);
-      } else {
-        final defaultRole = (updatedUser?.email ?? '').toLowerCase().contains('admin') ? 'Admin' : 'Student';
-        _currentUser = UserModel(
-          userId: user.uid,
-          name: updatedUser?.displayName ?? (updatedUser?.email?.split('@').first ?? 'User'),
-          email: updatedUser?.email ?? '',
-          role: defaultRole,
-          phoneNumber: updatedUser?.phoneNumber,
-          profilePhotoUrl: updatedUser?.photoURL,
-          isSuspended: false,
-        );
-      }
-
-      if (_currentUser!.isSuspended) {
-        await signOut();
-        return null;
-      }
-
-      MockData.currentUser = _currentUser!;
-      return _currentUser;
-    } catch (e) {
-      debugPrint('AuthService.loadCurrentUserProfile error: $e');
-      if (_auth.currentUser != null) {
-        final fallback = UserModel(
-          userId: _auth.currentUser!.uid,
-          name: _auth.currentUser!.displayName ?? (_auth.currentUser!.email?.split('@').first ?? 'User'),
-          email: _auth.currentUser!.email ?? '',
-          role: (_auth.currentUser!.email ?? '').toLowerCase().contains('admin') ? 'Admin' : 'Student',
-          isSuspended: false,
-        );
-        _currentUser = fallback;
-        MockData.currentUser = fallback;
-        return fallback;
-      }
-      return null;
-    }
-  }
-
-  /// Send email verification link
-  Future<void> sendEmailVerification() async {
-    final user = _auth.currentUser;
+  /// Resend verification email on a fresh sign-in, then sign out.
+  Future<void> resendVerificationEmail(String email, String password) async {
+    await FirebaseConfig.initialize();
+    final credential = await _auth
+        .signInWithEmailAndPassword(
+          email: email.trim(),
+          password: password,
+        )
+        .timeout(_networkTimeout);
+    final user = credential.user;
     if (user != null && !user.emailVerified) {
-      await user.sendEmailVerification();
+      await user.sendEmailVerification().timeout(_networkTimeout);
     }
+    await _auth.signOut();
   }
 
-  /// Send password reset link
-  Future<void> sendPasswordResetEmail(String email) async {
-    try {
-      await _auth.sendPasswordResetEmail(email: email.trim());
-    } on FirebaseAuthException {
-      rethrow;
-    } catch (e) {
-      debugPrint('AuthService.sendPasswordResetEmail error: $e');
-      rethrow;
+  /// Reload Firebase user, call Supabase Edge Function `grant-role`, refresh token,
+  /// ensure Supabase profile row exists, and return `profiles.role`.
+  Future<String> prepareSession() async {
+    await FirebaseConfig.initialize();
+    final user = _auth.currentUser;
+    if (user == null) {
+      throw const SessionPrepException('No active user session.');
     }
+
+    await user.reload().timeout(_networkTimeout);
+    final currentUser = _auth.currentUser;
+    if (currentUser == null) {
+      throw const SessionPrepException('Session expired. Please log in again.');
+    }
+    if (!currentUser.emailVerified) {
+      throw const EmailNotVerifiedException();
+    }
+
+    final token = await currentUser.getIdToken(true).timeout(_networkTimeout);
+    if (token == null || token.isEmpty) {
+      throw const SessionPrepException('Could not obtain authentication token.');
+    }
+
+    final uri = Uri.parse(
+      '${SupabaseConfig.url}/functions/v1/${SupabaseConfig.grantRoleFunction}',
+    );
+    final response = await http
+        .post(
+          uri,
+          headers: {
+            'Authorization': 'Bearer $token',
+            'apikey': SupabaseConfig.anonKey,
+            'Content-Type': 'application/json',
+          },
+        )
+        .timeout(_networkTimeout);
+
+    if (response.statusCode == 200) {
+      await currentUser.getIdToken(true).timeout(_networkTimeout);
+    } else if (response.statusCode == 403) {
+      debugPrint(
+        '${SupabaseConfig.grantRoleFunction} returned 403: ${response.body}',
+      );
+      throw const EmailNotVerifiedException();
+    } else {
+      debugPrint(
+        '${SupabaseConfig.grantRoleFunction} failed (${response.statusCode}): ${response.body}',
+      );
+      throw const SessionPrepException(
+        'Could not verify campus access. Please try again.',
+      );
+    }
+
+    final profile = await ProfileService()
+        .ensureProfile()
+        .timeout(_networkTimeout);
+
+    final role = (profile['role'] as String?)?.toLowerCase() ?? 'student';
+    _currentRole = role;
+    _currentUser = UserModel(
+      userId: currentUser.uid,
+      name: (profile['full_name'] as String?) ??
+          currentUser.displayName ??
+          'Student',
+      email: (profile['university_email'] as String?) ??
+          currentUser.email ??
+          '',
+      role: role == 'admin' ? 'Admin' : 'Student',
+      department: profile['department'] as String?,
+      studentId: profile['student_id'] as String?,
+      profilePhotoUrl: profile['avatar_url'] as String?,
+      emailVerified: currentUser.emailVerified,
+    );
+
+    return role;
   }
 
-  /// Update Profile Information in both Auth and Firestore
-  Future<void> updateProfile({
-    String? name,
-    String? phone,
-    String? photoUrl,
-    String? department,
-    String? studentId,
-  }) async {
-    try {
-      final user = _auth.currentUser;
-      if (user != null) {
-        if (name != null) await user.updateDisplayName(name);
-        if (photoUrl != null) await user.updatePhotoURL(photoUrl);
-      }
-
-      if (_currentUser != null) {
-        _currentUser = UserModel(
-          userId: _currentUser!.userId,
-          name: name ?? _currentUser!.name,
-          email: _currentUser!.email,
-          role: _currentUser!.role, // Retain existing role securely
-          phoneNumber: phone ?? _currentUser!.phoneNumber,
-          profilePhotoUrl: photoUrl ?? _currentUser!.profilePhotoUrl,
-          department: department ?? _currentUser!.department,
-          studentId: studentId ?? _currentUser!.studentId,
-          isSuspended: _currentUser!.isSuspended,
-        );
-        MockData.currentUser = _currentUser!;
-
-        if (user != null) {
-          await _firestore.collection('users').doc(user.uid).update({
-            if (name != null) 'name': name,
-            if (phone != null) 'phoneNumber': phone,
-            if (photoUrl != null) 'profilePhotoUrl': photoUrl,
-            if (department != null) 'department': department,
-            if (studentId != null) 'studentId': studentId,
-            'updatedAt': FieldValue.serverTimestamp(),
-          });
-        }
-      }
-    } catch (e) {
-      debugPrint('AuthService.updateProfile error: $e');
-      rethrow;
-    }
+  Future<void> sendPasswordReset(String email) async {
+    await FirebaseConfig.initialize();
+    await _auth
+        .sendPasswordResetEmail(email: email.trim())
+        .timeout(_networkTimeout);
   }
 
-  bool _googleSignInInitialized = false;
+  /// Backwards-compatible alias used by ForgotPasswordScreen.
+  Future<void> sendPasswordResetEmail(String email) =>
+      sendPasswordReset(email);
 
   Future<void> _ensureGoogleSignInInitialized() async {
     if (kIsWeb) return;
@@ -380,100 +325,79 @@ class AuthService {
     }
   }
 
-  /// Authenticate user via Google Sign-In
-  /// Exchanges Google OAuth credentials for Firebase Authentication session
-  /// and synchronizes the profile in Cloud Firestore at `users/{uid}`
-  Future<UserModel?> signInWithGoogle() async {
-    try {
-      await FirebaseConfig.initialize();
-      UserCredential userCredential;
+  /// Sign in with Google, validate email format, and run prepareSession().
+  Future<String?> signInWithGoogle({bool adminMode = false}) async {
+    await FirebaseConfig.initialize();
+    UserCredential userCredential;
 
-      if (kIsWeb) {
-        final GoogleAuthProvider authProvider = GoogleAuthProvider();
-        userCredential = await _auth.signInWithPopup(authProvider);
-      } else {
-        await _ensureGoogleSignInInitialized();
-        final GoogleSignInAccount googleUser;
-        try {
-          googleUser = await GoogleSignIn.instance.authenticate();
-        } catch (e) {
-          debugPrint('Google Sign-In canceled or aborted: $e');
-          return null;
-        }
-
-        final GoogleSignInAuthentication googleAuth = googleUser.authentication;
-        final AuthCredential credential = GoogleAuthProvider.credential(
-          idToken: googleAuth.idToken,
-        );
-
-        userCredential = await _auth.signInWithCredential(credential);
-      }
-
-      final user = userCredential.user;
-      if (user == null) throw Exception('Google sign-in returned no user credentials.');
-
-      UserModel userModel;
-
-      // Check if user profile already exists in Firestore
+    if (kIsWeb) {
+      final GoogleAuthProvider authProvider = GoogleAuthProvider();
+      userCredential =
+          await _auth.signInWithPopup(authProvider).timeout(_networkTimeout);
+    } else {
+      await _ensureGoogleSignInInitialized();
+      final GoogleSignInAccount googleUser;
       try {
-        final doc = await _firestore.collection('users').doc(user.uid).get();
-        if (doc.exists && doc.data() != null) {
-          userModel = UserModel.fromMap(doc.data()!, user.uid);
-        } else {
-          final defaultRole = (user.email ?? '').toLowerCase().contains('admin') ? 'Admin' : 'Student';
-          userModel = UserModel(
-            userId: user.uid,
-            name: user.displayName ?? (user.email?.split('@').first ?? 'User'),
-            email: user.email ?? '',
-            role: defaultRole,
-            phoneNumber: user.phoneNumber,
-            profilePhotoUrl: user.photoURL,
-            isSuspended: false,
-            emailVerified: true,
-            createdAt: DateTime.now(),
-          );
-
-          await _firestore.collection('users').doc(user.uid).set(userModel.toMap());
-        }
+        googleUser = await GoogleSignIn.instance.authenticate();
       } catch (e) {
-        debugPrint('Warning: Could not fetch/set Firestore profile on Google login ($e)');
-        final defaultRole = (user.email ?? '').toLowerCase().contains('admin') ? 'Admin' : 'Student';
-        userModel = UserModel(
-          userId: user.uid,
-          name: user.displayName ?? (user.email?.split('@').first ?? 'User'),
-          email: user.email ?? '',
-          role: defaultRole,
-          phoneNumber: user.phoneNumber,
-          profilePhotoUrl: user.photoURL,
-          isSuspended: false,
-          emailVerified: true,
-          createdAt: DateTime.now(),
-        );
+        debugPrint('Google Sign-In canceled or aborted: $e');
+        return null;
       }
 
-      if (userModel.isSuspended) {
-        await signOut();
-        throw FirebaseAuthException(
-          code: 'user-disabled',
-          message: 'Your account has been suspended by the campus administrator.',
-        );
-      }
+      final GoogleSignInAuthentication googleAuth = googleUser.authentication;
+      final AuthCredential credential = GoogleAuthProvider.credential(
+        idToken: googleAuth.idToken,
+      );
 
-      _currentUser = userModel;
-      MockData.currentUser = userModel;
-      return _currentUser;
-    } on FirebaseAuthException {
-      rethrow;
-    } catch (e) {
-      debugPrint('AuthService.signInWithGoogle error: $e');
-      rethrow;
+      userCredential =
+          await _auth.signInWithCredential(credential).timeout(_networkTimeout);
+    }
+
+    final user = userCredential.user;
+    if (user == null) {
+      throw const SessionPrepException('Google sign-in returned no user.');
+    }
+
+    final email = user.email ?? '';
+    if (!isValidEmail(email)) {
+      await signOut();
+      throw const SessionPrepException('Enter a valid email address.');
+    }
+
+    final role = await prepareSession();
+    if (adminMode && role != 'admin') {
+      await signOut();
+      throw const NotAdminException();
+    }
+    return role;
+  }
+
+  /// Backwards-compatible helper (used by legacy SplashScreen).
+  Future<UserModel?> loadCurrentUserProfile() async {
+    final user = currentFirebaseUser;
+    if (user == null || !user.emailVerified) return null;
+    await prepareSession();
+    return _currentUser;
+  }
+
+  /// Backwards-compatible profile update helper (used by ProfileScreen until Phase 4).
+  Future<void> updateProfile({
+    String? name,
+    String? phone,
+    String? phoneNumber,
+    String? department,
+    String? studentId,
+  }) async {
+    final user = currentFirebaseUser;
+    if (user == null) return;
+    if (name != null && name.trim().isNotEmpty) {
+      await user.updateDisplayName(name.trim());
     }
   }
 
-  /// Sign out active session
   Future<void> signOut() async {
     try {
-      if (!kIsWeb) {
+      if (!kIsWeb && _googleSignInInitialized) {
         try {
           await GoogleSignIn.instance.signOut();
         } catch (_) {}
@@ -483,6 +407,7 @@ class AuthService {
       debugPrint('AuthService.signOut error: $e');
     } finally {
       _currentUser = null;
+      _currentRole = 'student';
     }
   }
 }

@@ -1,5 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-
 class ClaimModel {
   final String claimId;
   final String itemId;
@@ -42,8 +40,8 @@ class ClaimModel {
   factory ClaimModel.fromMap(Map<String, dynamic> map, String id) {
     DateTime parsedDate = DateTime.now();
     if (map['dateSubmitted'] != null) {
-      if (map['dateSubmitted'] is Timestamp) {
-        parsedDate = (map['dateSubmitted'] as Timestamp).toDate();
+      if (map['dateSubmitted'] is DateTime) {
+        parsedDate = map['dateSubmitted'] as DateTime;
       } else if (map['dateSubmitted'] is String) {
         parsedDate = DateTime.tryParse(map['dateSubmitted']) ?? DateTime.now();
       }

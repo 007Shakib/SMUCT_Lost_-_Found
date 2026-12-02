@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../config/app_theme.dart';
 import '../feed/home_feed_screen.dart';
-import '../feed/search_filter_screen.dart';
+import '../feed/saved_items_screen.dart';
 import '../items/my_posts_screen.dart';
 import '../profile/profile_screen.dart';
 
@@ -27,7 +27,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
   final List<Widget> _screens = const [
     HomeFeedScreen(),
-    SearchFilterScreen(),
+    SavedItemsScreen(),
     SizedBox(), // Index 2 reserved for FAB Report action modal
     MyPostsScreen(),
     ProfileScreen(),
@@ -82,9 +82,12 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
               borderRadius: BorderRadius.circular(16),
               child: InkWell(
                 borderRadius: BorderRadius.circular(16),
-                onTap: () {
+                onTap: () async {
                   Navigator.pop(ctx);
-                  Navigator.pushNamed(context, '/report-item', arguments: 'Lost');
+                  final res = await Navigator.pushNamed(context, '/report-item', arguments: 'Lost');
+                  if (res == true && mounted) {
+                    setState(() {});
+                  }
                 },
                 child: Padding(
                   padding: const EdgeInsets.all(14),
@@ -130,9 +133,12 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
               borderRadius: BorderRadius.circular(16),
               child: InkWell(
                 borderRadius: BorderRadius.circular(16),
-                onTap: () {
+                onTap: () async {
                   Navigator.pop(ctx);
-                  Navigator.pushNamed(context, '/report-item', arguments: 'Found');
+                  final res = await Navigator.pushNamed(context, '/report-item', arguments: 'Found');
+                  if (res == true && mounted) {
+                    setState(() {});
+                  }
                 },
                 child: Padding(
                   padding: const EdgeInsets.all(14),
@@ -202,7 +208,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           mainAxisAlignment: MainAxisAlignment.spaceAround,
           children: [
             _buildNavItem(0, Icons.home_outlined, Icons.home_rounded, 'Home'),
-            _buildNavItem(1, Icons.search_outlined, Icons.search_rounded, 'Search'),
+            _buildNavItem(1, Icons.favorite_border_rounded, Icons.favorite_rounded, 'Saved'),
             
             // Center FAB Action: Report
             GestureDetector(

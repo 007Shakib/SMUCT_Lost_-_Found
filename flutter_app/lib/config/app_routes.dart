@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../screens/auth/splash_screen.dart';
 import '../screens/auth/login_screen.dart';
 import '../screens/auth/register_screen.dart';
 import '../screens/auth/forgot_password_screen.dart';
@@ -8,17 +7,12 @@ import '../screens/feed/home_feed_screen.dart';
 import '../screens/feed/search_filter_screen.dart';
 import '../screens/feed/item_detail_screen.dart';
 import '../screens/items/report_item_screen.dart';
-import '../screens/items/edit_item_screen.dart';
 import '../screens/items/my_posts_screen.dart';
 import '../screens/claims/submit_claim_screen.dart';
 import '../screens/claims/my_claims_screen.dart';
 import '../screens/profile/profile_screen.dart';
 import '../screens/notifications/notification_screen.dart';
 import '../screens/admin/admin_dashboard_screen.dart';
-import '../screens/admin/manage_users_screen.dart';
-import '../screens/admin/moderate_posts_screen.dart';
-import '../screens/admin/approve_claims_screen.dart';
-import '../screens/admin/platform_stats_screen.dart';
 
 /// Centralized Named Routes for SMUCT Lost & Found Portal
 class AppRoutes {
@@ -45,7 +39,6 @@ class AppRoutes {
 
   static Map<String, WidgetBuilder> getRoutes() {
     return {
-      splash: (context) => const SplashScreen(),
       login: (context) => const LoginScreen(),
       register: (context) => const RegisterScreen(),
       forgotPassword: (context) => const ForgotPasswordScreen(),
@@ -54,17 +47,16 @@ class AppRoutes {
       searchFilter: (context) => const SearchFilterScreen(),
       itemDetail: (context) => const ItemDetailScreen(),
       reportItem: (context) => const ReportItemScreen(),
-      editItem: (context) => const EditItemScreen(),
       myPosts: (context) => const MyPostsScreen(),
       submitClaim: (context) => const SubmitClaimScreen(),
       myClaims: (context) => const MyClaimsScreen(),
       profile: (context) => const ProfileScreen(),
       notifications: (context) => const NotificationScreen(),
       adminDashboard: (context) => const AdminDashboardScreen(),
-      manageUsers: (context) => const ManageUsersScreen(),
-      moderatePosts: (context) => const ModeratePostsScreen(),
-      approveClaims: (context) => const ApproveClaimsScreen(),
-      platformStats: (context) => const PlatformStatsScreen(),
+      manageUsers: (context) => const AdminDashboardScreen(),
+      moderatePosts: (context) => const AdminDashboardScreen(),
+      approveClaims: (context) => const AdminDashboardScreen(),
+      platformStats: (context) => const AdminDashboardScreen(),
     };
   }
 }

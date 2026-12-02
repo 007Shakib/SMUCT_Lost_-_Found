@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import '../../config/app_routes.dart';
 import '../../config/firebase_config.dart';
 import '../../services/auth_service.dart';
 import '../../widgets/custom_button.dart';
@@ -41,112 +41,102 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   void _handleGoogleSignIn() async {
+    if (_isLoading || _isGoogleLoading) return;
     setState(() => _isGoogleLoading = true);
     try {
-      final user = await AuthService().signInWithGoogle();
+      final role = await AuthService().signInWithGoogle(
+        adminMode: _selectedRole == 'Admin',
+      );
       if (!mounted) return;
       setState(() => _isGoogleLoading = false);
 
-      if (user == null) {
-        // User dismissed/canceled the account chooser
+      if (role == null) {
         return;
       }
 
-      if (user.role == 'Admin') {
-        Navigator.pushReplacementNamed(context, '/admin');
-      } else {
-        Navigator.pushReplacementNamed(context, '/home');
-      }
-    } on FirebaseAuthException catch (e) {
-      if (mounted) {
-        setState(() => _isGoogleLoading = false);
-        final errorMsg = AuthService.getErrorMessage(e);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(errorMsg),
-            backgroundColor: Colors.redAccent,
-            duration: const Duration(seconds: 4),
-          ),
-        );
-      }
+      Navigator.pushNamedAndRemoveUntil(
+        context,
+        role == 'admin' ? AppRoutes.adminDashboard : AppRoutes.home,
+        (route) => false,
+      );
     } catch (e) {
-      if (mounted) {
-        setState(() => _isGoogleLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Google Sign-In failed: $e'),
-            backgroundColor: Colors.redAccent,
-          ),
-        );
-      }
+      if (!mounted) return;
+      setState(() => _isGoogleLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(AuthService.getErrorMessage(e)),
+          backgroundColor: Colors.redAccent,
+          duration: const Duration(seconds: 4),
+        ),
+      );
     }
   }
 
   void _handleLogin() async {
+    if (_isLoading || _isGoogleLoading) return;
     if (_formKey.currentState!.validate()) {
+      final email = _emailController.text.trim();
+      final password = _passwordController.text;
       setState(() => _isLoading = true);
       try {
-        await AuthService().loginWithEmailAndPassword(
-          _emailController.text.trim(),
-          _passwordController.text,
+        final role = await AuthService().login(
+          email,
+          password,
+          adminMode: _selectedRole == 'Admin',
         );
 
-        if (mounted) {
-          setState(() => _isLoading = false);
-          final user = AuthService().currentUser;
-
-          if (!AuthService().isEmailVerified) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: const Text('Email unverified. Check your inbox for the link.'),
-                backgroundColor: const Color(0xFFF59E0B),
-                duration: const Duration(seconds: 5),
-                action: SnackBarAction(
-                  label: 'Resend',
-                  textColor: Colors.white,
-                  onPressed: () async {
-                    try {
-                      await AuthService().sendEmailVerification();
-                      if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Verification email resent!')),
-                        );
-                      }
-                    } catch (_) {}
-                  },
-                ),
-              ),
-            );
-          }
-
-          if (user?.role == 'Admin') {
-            Navigator.pushReplacementNamed(context, '/admin');
-          } else {
-            Navigator.pushReplacementNamed(context, '/home');
-          }
-        }
-      } on FirebaseAuthException catch (e) {
-        if (mounted) {
-          setState(() => _isLoading = false);
-          final errorMsg = AuthService.getErrorMessage(e);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(errorMsg),
-              backgroundColor: Colors.redAccent,
-              duration: const Duration(seconds: 4),
+        if (!mounted) return;
+        setState(() => _isLoading = false);
+        Navigator.pushNamedAndRemoveUntil(
+          context,
+          role == 'admin' ? AppRoutes.adminDashboard : AppRoutes.home,
+          (route) => false,
+        );
+      } on EmailNotVerifiedException catch (e) {
+        if (!mounted) return;
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            backgroundColor: const Color(0xFFF59E0B),
+            duration: const Duration(seconds: 6),
+            action: SnackBarAction(
+              label: 'Resend',
+              textColor: Colors.white,
+              onPressed: () async {
+                try {
+                  await AuthService().resendVerificationEmail(email, password);
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Verification email resent!'),
+                      ),
+                    );
+                  }
+                } catch (err) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(AuthService.getErrorMessage(err)),
+                        backgroundColor: Colors.redAccent,
+                      ),
+                    );
+                  }
+                }
+              },
             ),
-          );
-        }
+          ),
+        );
       } catch (e) {
-        if (mounted) {
-          setState(() => _isLoading = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Login failed: $e'),
-              backgroundColor: Colors.redAccent,
-            ),
-          );
-        }
+        if (!mounted) return;
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(AuthService.getErrorMessage(e)),
+            backgroundColor: Colors.redAccent,
+            duration: const Duration(seconds: 4),
+          ),
+        );
       }
     }
   }
@@ -388,7 +378,6 @@ class _LoginScreenState extends State<LoginScreen> {
                               child: GestureDetector(
                                 onTap: () => setState(() {
                                   _selectedRole = 'Admin';
-                                  _emailController.text = 'admin@smuct.edu.bd';
                                 }),
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(vertical: 9),
@@ -482,7 +471,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       CustomButton(
                         text: 'Log In ➔',
                         isLoading: _isLoading,
-                        onPressed: _handleLogin,
+                        onPressed: (_isLoading || _isGoogleLoading) ? null : _handleLogin,
                       ),
                       const SizedBox(height: 12),
 
@@ -509,33 +498,6 @@ class _LoginScreenState extends State<LoginScreen> {
                       GoogleSignInButton(
                         isLoading: _isGoogleLoading,
                         onPressed: (_isLoading || _isGoogleLoading) ? null : _handleGoogleSignIn,
-                      ),
-                      const SizedBox(height: 12),
-
-                      // Direct Campus Admin Console Fill Button
-                      OutlinedButton.icon(
-                        icon: const Icon(Icons.admin_panel_settings_rounded, size: 18, color: Color(0xFF0284C7)),
-                        label: Text(
-                          'Fill Admin Credentials (admin@smuct.edu.bd) 🛡️',
-                          style: GoogleFonts.outfit(color: const Color(0xFF0284C7), fontWeight: FontWeight.w700, fontSize: 13),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          side: const BorderSide(color: Color(0xFFBAE6FD), width: 1.2),
-                          backgroundColor: const Color(0xFFF0F9FF),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          minimumSize: const Size(double.infinity, 44),
-                        ),
-                        onPressed: () {
-                          setState(() {
-                            _selectedRole = 'Admin';
-                            _emailController.text = 'admin@smuct.edu.bd';
-                            _passwordController.text = 'admin123';
-                          });
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Admin credentials entered. Press Log In to authenticate.')),
-                          );
-                        },
                       ),
                       const SizedBox(height: 14),
 

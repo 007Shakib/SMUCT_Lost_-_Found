@@ -35,3 +35,4 @@ local.properties
 # Dart/Flutter generated files
 *.g.dart
 *.freezed.dart
+tools/serviceAccountKey.json

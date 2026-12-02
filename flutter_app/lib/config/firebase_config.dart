@@ -1,8 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import '../firebase_options.dart';
 
 /// Central Firebase Configuration and Lifecycle Manager
@@ -28,12 +26,6 @@ class FirebaseConfig {
 
   /// Centralized FirebaseAuth instance bound to the initialized app
   static FirebaseAuth get auth => FirebaseAuth.instanceFor(app: app);
-
-  /// Centralized FirebaseFirestore instance bound to the initialized app
-  static FirebaseFirestore get firestore => FirebaseFirestore.instanceFor(app: app);
-
-  /// Centralized FirebaseStorage instance bound to the initialized app
-  static FirebaseStorage get storage => FirebaseStorage.instanceFor(app: app);
 
   /// Initialize Firebase exactly once using the project's central configuration
   static Future<FirebaseApp> initialize() async {

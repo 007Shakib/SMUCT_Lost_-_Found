@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import '../../config/app_routes.dart';
 import '../../config/firebase_config.dart';
 import '../../services/auth_service.dart';
 import '../../widgets/custom_button.dart';
@@ -47,48 +47,37 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   void _handleGoogleSignIn() async {
+    if (_isLoading || _isGoogleLoading) return;
     setState(() => _isGoogleLoading = true);
     try {
-      final user = await AuthService().signInWithGoogle();
+      final role = await AuthService().signInWithGoogle();
       if (!mounted) return;
       setState(() => _isGoogleLoading = false);
 
-      if (user == null) {
-        // User dismissed/canceled the account chooser
+      if (role == null) {
         return;
       }
 
-      if (user.role == 'Admin') {
-        Navigator.pushReplacementNamed(context, '/admin');
-      } else {
-        Navigator.pushReplacementNamed(context, '/home');
-      }
-    } on FirebaseAuthException catch (e) {
-      if (mounted) {
-        setState(() => _isGoogleLoading = false);
-        final errorMsg = AuthService.getErrorMessage(e);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(errorMsg),
-            backgroundColor: Colors.redAccent,
-            duration: const Duration(seconds: 4),
-          ),
-        );
-      }
+      Navigator.pushNamedAndRemoveUntil(
+        context,
+        role == 'admin' ? AppRoutes.adminDashboard : AppRoutes.home,
+        (route) => false,
+      );
     } catch (e) {
-      if (mounted) {
-        setState(() => _isGoogleLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Google Sign-In failed: $e'),
-            backgroundColor: Colors.redAccent,
-          ),
-        );
-      }
+      if (!mounted) return;
+      setState(() => _isGoogleLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(AuthService.getErrorMessage(e)),
+          backgroundColor: Colors.redAccent,
+          duration: const Duration(seconds: 4),
+        ),
+      );
     }
   }
 
   void _handleRegister() async {
+    if (_isLoading || _isGoogleLoading) return;
     if (_formKey.currentState!.validate()) {
       if (!_agreedToTerms) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -96,50 +85,35 @@ class _RegisterScreenState extends State<RegisterScreen> {
         );
         return;
       }
+      final email = _emailController.text.trim();
       setState(() => _isLoading = true);
       try {
-        await AuthService().registerUser(
-          name: _nameController.text.trim(),
-          email: _emailController.text.trim(),
+        await AuthService().signUp(
+          fullName: _nameController.text.trim(),
+          email: email,
           password: _passwordController.text,
-          role: _selectedRole,
           studentId: _idController.text.trim(),
         );
-        if (mounted) {
-          setState(() => _isLoading = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'Account created! A verification email was sent to ${_emailController.text.trim()}. Please verify your email before logging in.',
-              ),
-              backgroundColor: const Color(0xFF10B981),
-              duration: const Duration(seconds: 5),
-            ),
-          );
-          Navigator.pop(context);
-        }
-      } on FirebaseAuthException catch (e) {
-        if (mounted) {
-          setState(() => _isLoading = false);
-          final errorMsg = AuthService.getErrorMessage(e);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(errorMsg),
-              backgroundColor: Colors.redAccent,
-              duration: const Duration(seconds: 4),
-            ),
-          );
-        }
+        if (!mounted) return;
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Verification email sent to $email. Verify it, then log in.'),
+            backgroundColor: const Color(0xFF10B981),
+            duration: const Duration(seconds: 5),
+          ),
+        );
+        Navigator.pop(context);
       } catch (e) {
-        if (mounted) {
-          setState(() => _isLoading = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Registration failed: $e'),
-              backgroundColor: Colors.redAccent,
-            ),
-          );
-        }
+        if (!mounted) return;
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(AuthService.getErrorMessage(e)),
+            backgroundColor: Colors.redAccent,
+            duration: const Duration(seconds: 4),
+          ),
+        );
       }
     }
   }
@@ -470,7 +444,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       CustomButton(
                         text: 'Create Account ➔',
                         isLoading: _isLoading,
-                        onPressed: _handleRegister,
+                        onPressed: (_isLoading || _isGoogleLoading) ? null : _handleRegister,
                       ),
                       const SizedBox(height: 12),
 

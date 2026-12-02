@@ -1,5 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-
 /// Notification Model
 class NotificationModel {
   final String notificationId;
@@ -41,8 +39,8 @@ class NotificationModel {
   factory NotificationModel.fromMap(Map<String, dynamic> map, String id) {
     DateTime parsedTime = DateTime.now();
     if (map['timestamp'] != null) {
-      if (map['timestamp'] is Timestamp) {
-        parsedTime = (map['timestamp'] as Timestamp).toDate();
+      if (map['timestamp'] is DateTime) {
+        parsedTime = map['timestamp'] as DateTime;
       } else if (map['timestamp'] is String) {
         parsedTime = DateTime.tryParse(map['timestamp']) ?? DateTime.now();
       }

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import '../../services/auth_service.dart';
 import '../../widgets/custom_button.dart';
 import '../../widgets/custom_text_field.dart';
@@ -15,40 +14,30 @@ class ForgotPasswordScreen extends StatefulWidget {
 
 class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _emailController = TextEditingController(text: 'rashid.2104@smuct.edu.bd');
+  final _emailController = TextEditingController();
   bool _isLoading = false;
   bool _isSent = false;
 
   void _handleResetPassword() async {
+    if (_isLoading) return;
     if (_formKey.currentState!.validate()) {
       setState(() => _isLoading = true);
       try {
-        await AuthService().sendPasswordResetEmail(_emailController.text.trim());
+        await AuthService().sendPasswordReset(_emailController.text.trim());
         if (mounted) {
           setState(() {
             _isLoading = false;
             _isSent = true;
           });
         }
-      } on FirebaseAuthException catch (e) {
-        if (mounted) {
-          setState(() => _isLoading = false);
-          final errorMsg = AuthService.getErrorMessage(e);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(errorMsg),
-              backgroundColor: Colors.redAccent,
-              duration: const Duration(seconds: 4),
-            ),
-          );
-        }
       } catch (e) {
         if (mounted) {
           setState(() => _isLoading = false);
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Error: $e'),
+              content: Text(AuthService.getErrorMessage(e)),
               backgroundColor: Colors.redAccent,
+              duration: const Duration(seconds: 4),
             ),
           );
         }
