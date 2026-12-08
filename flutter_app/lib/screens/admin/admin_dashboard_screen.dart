@@ -1,10 +1,10 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:intl/intl.dart';
 import '../../config/app_routes.dart';
 import '../../config/app_theme.dart';
 import '../../models/claim.dart';
+import '../../models/item.dart';
 import '../../services/admin_service.dart';
 import '../../services/auth_service.dart';
 import '../../widgets/empty_state.dart';
@@ -25,6 +25,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   Map<String, dynamic> _stats = {};
   List<Claim> _pendingClaims = [];
   List<Map<String, dynamic>> _reports = [];
+  List<Item> _pendingPosts = [];
   bool _isLoading = true;
   String? _errorMessage;
   bool _isProcessing = false;
@@ -32,7 +33,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 4, vsync: this);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!AuthService().isAdmin) {
@@ -65,12 +66,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         _adminService.stats(),
         _adminService.pendingClaims(),
         _adminService.flaggedReports(),
+        _adminService.pendingPosts(),
       ]);
       if (!mounted) return;
       setState(() {
         _stats = res[0] as Map<String, dynamic>;
         _pendingClaims = res[1] as List<Claim>;
         _reports = res[2] as List<Map<String, dynamic>>;
+        _pendingPosts = res[3] as List<Item>;
         _isLoading = false;
       });
     } catch (e) {
@@ -104,15 +107,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
             borderRadius: BorderRadius.circular(12),
             child: CachedNetworkImage(
               imageUrl: signedUrl,
-              fit: BoxFit.contain,
-              placeholder: (_, __) => const SizedBox(
-                height: 180,
-                child: Center(child: CircularProgressIndicator()),
-              ),
-              errorWidget: (_, __, ___) => const SizedBox(
-                height: 120,
-                child: Center(child: Text('Could not load evidence image.')),
-              ),
+              placeholder: (_, __) =>
+                  const Center(child: CircularProgressIndicator()),
+              errorWidget: (_, __, ___) =>
+                  const Center(child: Text('Could not load evidence image.')),
             ),
           ),
           actions: [
@@ -125,99 +123,81 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
       );
     } catch (e) {
       debugPrint('AdminDashboardScreen._viewEvidence error: $e');
-      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not load evidence URL.'),
-          backgroundColor: Colors.redAccent,
-        ),
+        const SnackBar(content: Text('Could not load evidence URL.')),
       );
     }
   }
 
-  Future<void> _reviewClaim(Claim claim, bool approve) async {
-    if (_isProcessing) return;
+  Future<void> _reviewClaim(String claimId, bool approve) async {
     setState(() => _isProcessing = true);
     try {
-      await _adminService.reviewClaim(claim.id, approve);
+      await _adminService.reviewClaim(claimId, approve);
+      await _loadAll();
       if (!mounted) return;
-      setState(() {
-        _pendingClaims.removeWhere((c) => c.id == claim.id);
-        _isProcessing = false;
-      });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          backgroundColor:
-              approve ? const Color(0xFF10B981) : const Color(0xFFEF4444),
-          content: Text(
-            approve
-                ? 'Claim approved! Item marked resolved.'
-                : 'Claim rejected.',
-          ),
+          content: Text(approve ? 'Claim approved successfully.' : 'Claim rejected.'),
+          backgroundColor: approve ? AppTheme.statusFound : Colors.redAccent,
         ),
       );
-      _loadAll();
     } catch (e) {
       debugPrint('AdminDashboardScreen._reviewClaim error: $e');
       if (!mounted) return;
-      setState(() => _isProcessing = false);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          backgroundColor: Color(0xFFEF4444),
-          content: Text('Could not process claim review.'),
+          content: Text('Could not update claim status. Please try again.'),
+          backgroundColor: Colors.redAccent,
         ),
       );
+    } finally {
+      if (mounted) setState(() => _isProcessing = false);
     }
   }
 
   Future<void> _resolveReport(String reportId) async {
-    if (_isProcessing) return;
     setState(() => _isProcessing = true);
     try {
       await _adminService.resolveReport(reportId);
+      await _loadAll();
       if (!mounted) return;
-      setState(() => _isProcessing = false);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Report marked as resolved.')),
       );
-      _loadAll();
     } catch (e) {
       debugPrint('AdminDashboardScreen._resolveReport error: $e');
       if (!mounted) return;
-      setState(() => _isProcessing = false);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          backgroundColor: Color(0xFFEF4444),
-          content: Text('Could not resolve report.'),
+          content: Text('Could not resolve report. Please try again.'),
+          backgroundColor: Colors.redAccent,
         ),
       );
+    } finally {
+      if (mounted) setState(() => _isProcessing = false);
     }
   }
 
   Future<void> _removeListing(String itemId, String reportId) async {
-    if (_isProcessing) return;
     setState(() => _isProcessing = true);
     try {
       await _adminService.removeListing(itemId, reportId);
+      await _loadAll();
       if (!mounted) return;
-      setState(() => _isProcessing = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          backgroundColor: Color(0xFFEF4444),
-          content: Text('Listing removed and report resolved.'),
-        ),
+        const SnackBar(content: Text('Listing removed successfully.')),
       );
-      _loadAll();
     } catch (e) {
       debugPrint('AdminDashboardScreen._removeListing error: $e');
       if (!mounted) return;
-      setState(() => _isProcessing = false);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          backgroundColor: Color(0xFFEF4444),
-          content: Text('Could not remove listing.'),
+          content: Text('Could not remove listing. Please try again.'),
+          backgroundColor: Colors.redAccent,
         ),
       );
+    } finally {
+      if (mounted) setState(() => _isProcessing = false);
     }
   }
 
@@ -227,8 +207,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
       backgroundColor: AppTheme.lightBackground,
       appBar: AppBar(
         backgroundColor: Colors.white,
-        foregroundColor: AppTheme.textMain,
         elevation: 0.5,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded, color: AppTheme.textMain),
+          onPressed: () => Navigator.maybePop(context),
+        ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -253,14 +236,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         ),
         actions: [
           IconButton(
-            tooltip: 'Student Feed',
-            icon: const Icon(Icons.home_outlined),
-            onPressed: () =>
-                Navigator.pushReplacementNamed(context, AppRoutes.home),
+            tooltip: 'Home Feed',
+            icon: const Icon(Icons.home_rounded, color: AppTheme.textMain),
+            onPressed: () => Navigator.pushReplacementNamed(context, AppRoutes.home),
           ),
           IconButton(
             tooltip: 'Refresh',
-            icon: const Icon(Icons.refresh_rounded),
+            icon: const Icon(Icons.refresh_rounded, color: AppTheme.textMain),
             onPressed: _loadAll,
           ),
           IconButton(
@@ -286,6 +268,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           tabs: [
             const Tab(text: 'Overview'),
             Tab(text: 'Claims (${_pendingClaims.length})'),
+            Tab(text: 'Posts (${_pendingPosts.length})'),
             Tab(
               text:
                   'Reports (${_reports.where((r) => r['status'] != 'resolved').length})',
@@ -308,6 +291,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                     children: [
                       _buildOverviewTab(),
                       _buildClaimsTab(),
+                      _buildPostsTab(),
                       _buildReportsTab(),
                     ],
                   ),
@@ -398,22 +382,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
 
   Widget _buildClaimsTab() {
     if (_pendingClaims.isEmpty) {
-      return RefreshIndicator(
-        onRefresh: _loadAll,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          children: const [
-            SizedBox(height: 60),
-            EmptyState(
-              icon: Icons.fact_check_outlined,
-              title: 'No Pending Claims',
-              description: 'All ownership claims have been reviewed.',
-            ),
-          ],
-        ),
+      return const EmptyState(
+        title: 'No Pending Claims',
+        description: 'All submitted item claims have been reviewed.',
       );
     }
-
     return RefreshIndicator(
       onRefresh: _loadAll,
       child: ListView.builder(
@@ -435,79 +408,174 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Expanded(
-                      child: Text(
-                        claim.itemTitle ?? 'Item #${claim.refNo ?? ''}',
-                        style: GoogleFonts.outfit(
-                          color: AppTheme.textMain,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
+                    Text(
+                      claim.itemTitle ?? 'Item #${claim.refNo ?? ''}',
+                      style: GoogleFonts.outfit(
+                        color: AppTheme.textMain,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
-                    Text(
-                      DateFormat('MMM d, h:mm a').format(claim.createdAt),
-                      style: GoogleFonts.inter(
-                        color: AppTheme.textSubtle,
-                        fontSize: 11,
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF3C7),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        claim.status.toUpperCase(),
+                        style: GoogleFonts.outfit(
+                          color: Colors.amber.shade900,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                   ],
                 ),
+                const SizedBox(height: 8),
+                Text(
+                  'Claimant: ${claim.claimantName ?? 'Unknown'}',
+                  style: GoogleFonts.inter(
+                      color: AppTheme.textMuted, fontSize: 13),
+                ),
                 const SizedBox(height: 4),
                 Text(
-                  'Claimant: ${claim.claimantName ?? 'Student'}',
+                  'Proof: ${claim.description}',
                   style: GoogleFonts.inter(
-                    color: AppTheme.textMuted,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  claim.description,
-                  style: GoogleFonts.inter(
-                    color: const Color(0xFF334155),
-                    fontSize: 13,
-                    height: 1.4,
-                  ),
+                      color: AppTheme.textMain, fontSize: 13),
                 ),
                 if (claim.evidencePath != null &&
                     claim.evidencePath!.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   OutlinedButton.icon(
                     onPressed: () => _viewEvidence(claim.evidencePath!),
-                    icon: const Icon(Icons.image_outlined, size: 18),
+                    icon: const Icon(Icons.image_outlined, size: 16),
                     label: const Text('View Evidence Photo'),
                   ),
                 ],
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
                 Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: _isProcessing
-                            ? null
-                            : () => _reviewClaim(claim, false),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.redAccent,
-                          side: const BorderSide(color: Colors.redAccent),
-                        ),
-                        child: const Text('Reject'),
+                    OutlinedButton(
+                      onPressed: _isProcessing
+                          ? null
+                          : () => _reviewClaim(claim.id, false),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.redAccent,
+                      ),
+                      child: const Text('Reject'),
+                    ),
+                    const SizedBox(width: 10),
+                    ElevatedButton(
+                      onPressed: _isProcessing
+                          ? null
+                          : () => _reviewClaim(claim.id, true),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.statusFound,
+                      ),
+                      child: const Text('Approve'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildPostsTab() {
+    if (_pendingPosts.isEmpty) {
+      return const EmptyState(
+        title: 'No Pending Posts',
+        description: 'All submitted student items have been reviewed.',
+      );
+    }
+    return RefreshIndicator(
+      onRefresh: _loadAll,
+      child: ListView.builder(
+        padding: const EdgeInsets.all(16),
+        itemCount: _pendingPosts.length,
+        itemBuilder: (ctx, idx) {
+          final item = _pendingPosts[idx];
+          return Container(
+            margin: const EdgeInsets.only(bottom: 14),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: AppTheme.borderSubtle),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      item.type.toUpperCase(),
+                      style: GoogleFonts.outfit(
+                        color: item.type == 'lost' ? AppTheme.statusLost : AppTheme.statusFound,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: ElevatedButton(
-                        onPressed: _isProcessing
-                            ? null
-                            : () => _reviewClaim(claim, true),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF10B981),
-                          foregroundColor: Colors.white,
-                        ),
-                        child: const Text('Approve'),
-                      ),
+                    Text(
+                      'Ref #${item.refNo}',
+                      style: GoogleFonts.inter(color: AppTheme.textSubtle, fontSize: 11),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  item.title,
+                  style: GoogleFonts.outfit(color: AppTheme.textMain, fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+                if (item.description != null && item.description!.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    item.description!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(color: AppTheme.textMuted, fontSize: 12),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    OutlinedButton(
+                      onPressed: _isProcessing
+                          ? null
+                          : () async {
+                              setState(() => _isProcessing = true);
+                              try {
+                                await _adminService.removeListing(item.id, '');
+                                await _loadAll();
+                              } catch (_) {}
+                              if (mounted) setState(() => _isProcessing = false);
+                            },
+                      style: OutlinedButton.styleFrom(foregroundColor: Colors.redAccent),
+                      child: const Text('Reject / Remove'),
+                    ),
+                    const SizedBox(width: 10),
+                    ElevatedButton(
+                      onPressed: _isProcessing
+                          ? null
+                          : () async {
+                              setState(() => _isProcessing = true);
+                              try {
+                                await _adminService.approvePost(item.id);
+                                await _loadAll();
+                              } catch (_) {}
+                              if (mounted) setState(() => _isProcessing = false);
+                            },
+                      style: ElevatedButton.styleFrom(backgroundColor: AppTheme.statusFound),
+                      child: const Text('Approve'),
                     ),
                   ],
                 ),
@@ -520,40 +588,25 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   }
 
   Widget _buildReportsTab() {
-    if (_reports.isEmpty) {
-      return RefreshIndicator(
-        onRefresh: _loadAll,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          children: const [
-            SizedBox(height: 60),
-            EmptyState(
-              icon: Icons.flag_outlined,
-              title: 'No Flagged Reports',
-              description: 'No listings have been reported.',
-            ),
-          ],
-        ),
+    final activeReports = _reports.where((r) => r['status'] != 'resolved').toList();
+    if (activeReports.isEmpty) {
+      return const EmptyState(
+        title: 'No Open Reports',
+        description: 'All listing reports have been resolved.',
       );
     }
-
     return RefreshIndicator(
       onRefresh: _loadAll,
       child: ListView.builder(
         padding: const EdgeInsets.all(16),
-        itemCount: _reports.length,
+        itemCount: activeReports.length,
         itemBuilder: (ctx, idx) {
-          final report = _reports[idx];
-          final reportId = report['id'].toString();
-          final reason = (report['reason'] as String?) ?? 'No reason provided';
-          final status = (report['status'] as String?) ?? 'open';
-          final item = report['items'] as Map<String, dynamic>?;
-          final itemId = (item?['id'] ?? report['item_id']).toString();
-          final itemTitle = (item?['title'] as String?) ?? 'Listing';
-          final itemStatus = (item?['status'] as String?) ?? '';
-          final reporter =
-              (report['profiles']?['full_name'] as String?) ?? 'User';
-          final isResolved = status == 'resolved';
+          final r = activeReports[idx];
+          final item = r['items'] as Map<String, dynamic>?;
+          final itemTitle = item?['title'] ?? 'Listing #${item?['ref_no'] ?? ''}';
+          final reason = r['reason'] ?? 'No reason provided';
+          final reportId = r['id'] as String;
+          final itemId = r['item_id'] as String;
 
           return Container(
             margin: const EdgeInsets.only(bottom: 14),
@@ -569,82 +622,63 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Expanded(
-                      child: Text(
-                        itemTitle,
-                        style: GoogleFonts.outfit(
-                          color: AppTheme.textMain,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                        ),
+                    Text(
+                      itemTitle,
+                      style: GoogleFonts.outfit(
+                        color: AppTheme.textMain,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 3),
+                          horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
-                        color: isResolved
-                            ? const Color(0xFFDCFCE7)
-                            : const Color(0xFFFEF3C7),
+                        color: const Color(0xFFFEE2E2),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
-                        status.toUpperCase(),
+                        'FLAGGED',
                         style: GoogleFonts.outfit(
-                          color: isResolved
-                              ? const Color(0xFF047857)
-                              : const Color(0xFFB45309),
+                          color: Colors.red.shade800,
                           fontSize: 10,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  'Reported by: $reporter • Item status: $itemStatus',
-                  style: GoogleFonts.inter(
-                    color: AppTheme.textMuted,
-                    fontSize: 11,
-                  ),
-                ),
                 const SizedBox(height: 8),
                 Text(
                   'Reason: $reason',
                   style: GoogleFonts.inter(
-                    color: const Color(0xFF334155),
-                    fontSize: 13,
-                  ),
+                      color: AppTheme.textMuted, fontSize: 13),
                 ),
-                if (!isResolved) ...[
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: _isProcessing
-                              ? null
-                              : () => _resolveReport(reportId),
-                          child: const Text('Resolve'),
-                        ),
+                const SizedBox(height: 14),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    OutlinedButton(
+                      onPressed: _isProcessing
+                          ? null
+                          : () => _resolveReport(reportId),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppTheme.accentCyan,
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: ElevatedButton(
-                          onPressed: _isProcessing
-                              ? null
-                              : () => _removeListing(itemId, reportId),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.redAccent,
-                            foregroundColor: Colors.white,
-                          ),
-                          child: const Text('Remove Listing'),
-                        ),
+                      child: const Text('Dismiss'),
+                    ),
+                    const SizedBox(width: 10),
+                    ElevatedButton(
+                      onPressed: _isProcessing
+                          ? null
+                          : () => _removeListing(itemId, reportId),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.redAccent,
                       ),
-                    ],
-                  ),
-                ],
+                      child: const Text('Remove Listing'),
+                    ),
+                  ],
+                ),
               ],
             ),
           );

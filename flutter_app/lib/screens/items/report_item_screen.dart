@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
@@ -278,8 +279,8 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not submit report. Please try again.'),
+        SnackBar(
+          content: Text(kDebugMode ? 'Error: $e' : 'Could not submit report. Please try again.'),
           backgroundColor: Colors.redAccent,
         ),
       );

@@ -77,8 +77,11 @@ class AuthService {
     }
   }
 
-  /// User-friendly error message resolution. Never exposes raw exception text.
+  /// User-friendly error message resolution. Never exposes raw exception text unless in debug mode.
   static String getErrorMessage(dynamic error) {
+    if (kDebugMode) {
+      return error.toString();
+    }
     debugPrint('AuthService error [${error.runtimeType}]: $error');
 
     if (error is EmailNotVerifiedException) {

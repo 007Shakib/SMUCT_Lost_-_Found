@@ -73,10 +73,15 @@ class ItemService {
     List<XFile> photos = const [],
   }) async {
     final item = await supabase.from('items').insert({
-      'type': type, 'title': title, 'description': description,
-      'category_id': categoryId, 'location_id': locationId,
+      'user_id': currentUid,
+      'type': type,
+      'title': title,
+      'description': description,
+      'category_id': categoryId,
+      'location_id': locationId,
       'location_detail': locationDetail,
       'event_date': eventDate.toUtc().toIso8601String(),
+      'status': 'pending',
     }).select().single();
 
     final itemId = item['id'] as String;
