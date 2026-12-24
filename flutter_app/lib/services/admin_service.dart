@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import '../models/claim.dart';
 import '../models/item.dart';
 import 'supabase_client.dart';
@@ -55,6 +56,17 @@ class AdminService {
       'p_claim_id': claimId,
       'p_approve': approve,
     });
+    if (approve) {
+      try {
+        final claimData = await supabase.from('claims').select('item_id').eq('id', claimId).single();
+        final itemId = claimData['item_id'] as String?;
+        if (itemId != null) {
+          await supabase.from('items').update({'status': 'resolved'}).eq('id', itemId);
+        }
+      } catch (e) {
+        debugPrint('Error marking item as resolved: $e');
+      }
+    }
   }
 
   Future<List<Map<String, dynamic>>> flaggedReports() async {

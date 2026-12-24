@@ -18,6 +18,7 @@ class MainNavigationScreen extends StatefulWidget {
 
 class _MainNavigationScreenState extends State<MainNavigationScreen> {
   late int _currentIndex;
+  DateTime? _lastPressedAt;
 
   @override
   void initState() {
@@ -184,69 +185,91 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppTheme.lightBackground,
-      body: IndexedStack(
-        index: _currentIndex == 2 ? 0 : _currentIndex,
-        children: _screens,
-      ),
-      bottomNavigationBar: Container(
-        margin: const EdgeInsets.all(16),
-        height: 70,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(35),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x14000000),
-              blurRadius: 20,
-              offset: Offset(0, 6),
-            ),
-          ],
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
-          children: [
-            _buildNavItem(0, Icons.home_outlined, Icons.home_rounded, 'Home'),
-            _buildNavItem(1, Icons.favorite_border_rounded, Icons.favorite_rounded, 'Saved'),
-            
-            // Center FAB Action: Report
-            GestureDetector(
-              onTap: () => _showReportOptions(context),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 46,
-                    height: 46,
-                    decoration: const BoxDecoration(
-                      gradient: AppTheme.primaryGradient,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: Color(0x4000D2FF),
-                          blurRadius: 10,
-                          offset: Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: const Icon(Icons.add_rounded, color: Colors.black, size: 26),
-                  ),
-                  Text(
-                    'Report',
-                    style: GoogleFonts.outfit(
-                      color: AppTheme.textMain,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
+    return PopScope(
+      canPop: _currentIndex == 0,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        if (_currentIndex != 0) {
+          setState(() => _currentIndex = 0);
+        } else {
+          final now = DateTime.now();
+          if (_lastPressedAt == null || now.difference(_lastPressedAt!) > const Duration(seconds: 2)) {
+            _lastPressedAt = now;
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Press back again to exit'),
+                duration: Duration(seconds: 2),
               ),
-            ),
+            );
+          } else {
+            Navigator.of(context).pop();
+          }
+        }
+      },
+      child: Scaffold(
+        backgroundColor: AppTheme.lightBackground,
+        body: IndexedStack(
+          index: _currentIndex == 2 ? 0 : _currentIndex,
+          children: _screens,
+        ),
+        bottomNavigationBar: Container(
+          margin: const EdgeInsets.all(16),
+          height: 70,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(35),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x14000000),
+                blurRadius: 20,
+                offset: Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              _buildNavItem(0, Icons.home_outlined, Icons.home_rounded, 'Home'),
+              _buildNavItem(1, Icons.favorite_border_rounded, Icons.favorite_rounded, 'Saved'),
+              
+              // Center FAB Action: Report
+              GestureDetector(
+                onTap: () => _showReportOptions(context),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      width: 46,
+                      height: 46,
+                      decoration: const BoxDecoration(
+                        gradient: AppTheme.primaryGradient,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Color(0x4000D2FF),
+                            blurRadius: 10,
+                            offset: Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(Icons.add_rounded, color: Colors.black, size: 26),
+                    ),
+                    Text(
+                      'Report',
+                      style: GoogleFonts.outfit(
+                        color: AppTheme.textMain,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
 
-            _buildNavItem(3, Icons.grid_view_outlined, Icons.grid_view_rounded, 'My Posts'),
-            _buildNavItem(4, Icons.person_outline_rounded, Icons.person_rounded, 'Profile'),
-          ],
+              _buildNavItem(3, Icons.grid_view_outlined, Icons.grid_view_rounded, 'My Posts'),
+              _buildNavItem(4, Icons.person_outline_rounded, Icons.person_rounded, 'Profile'),
+            ],
+          ),
         ),
       ),
     );
@@ -279,5 +302,3 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     );
   }
 }
-
-

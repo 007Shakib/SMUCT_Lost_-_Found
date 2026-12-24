@@ -14,6 +14,7 @@ import '../../services/notification_service.dart';
 import '../../services/profile_service.dart';
 import '../../widgets/custom_button.dart';
 import '../../widgets/custom_text_field.dart';
+import '../../widgets/item_card.dart';
 
 /// Profile Screen backed by Supabase ProfileService, ItemService, and ClaimService
 class ProfileScreen extends StatefulWidget {
@@ -224,6 +225,79 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showItemsModal(String title, List<Item> items) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => DraggableScrollableSheet(
+        initialChildSize: 0.6,
+        minChildSize: 0.4,
+        maxChildSize: 0.85,
+        expand: false,
+        builder: (context, scrollController) => Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    title,
+                    style: GoogleFonts.outfit(
+                      color: AppTheme.textMain,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: items.isEmpty
+                    ? Center(
+                        child: Text(
+                          'No items in $title',
+                          style: GoogleFonts.inter(color: AppTheme.textMuted),
+                        ),
+                      )
+                    : ListView.builder(
+                        controller: scrollController,
+                        itemCount: items.length,
+                        itemBuilder: (c, idx) {
+                          final item = items[idx];
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: ItemCard.fromItem(
+                              item: item,
+                              onTap: () {
+                                Navigator.pop(ctx);
+                                Navigator.pushNamed(
+                                  context,
+                                  AppRoutes.itemDetail,
+                                  arguments: item.id,
+                                );
+                              },
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
           ),
         ),
       ),
@@ -525,20 +599,38 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       // Activity Quick Stats Grid (Lost, Found, Resolved)
                       Row(
                         children: [
-                          _buildStatCard('$lostCount', 'Lost Posts',
-                              Icons.search_rounded, const Color(0xFF0284C7)),
+                          _buildStatCard(
+                            '$lostCount',
+                            'Lost Posts',
+                            Icons.search_rounded,
+                            const Color(0xFF0284C7),
+                            () => _showItemsModal(
+                              'Lost Posts',
+                              _myPosts.where((i) => i.type.toLowerCase() == 'lost').toList(),
+                            ),
+                          ),
                           const SizedBox(width: 10),
                           _buildStatCard(
-                              '$foundCount',
+                            '$foundCount',
+                            'Found Posts',
+                            Icons.assignment_outlined,
+                            const Color(0xFF10B981),
+                            () => _showItemsModal(
                               'Found Posts',
-                              Icons.assignment_outlined,
-                              const Color(0xFF10B981)),
+                              _myPosts.where((i) => i.type.toLowerCase() == 'found').toList(),
+                            ),
+                          ),
                           const SizedBox(width: 10),
                           _buildStatCard(
-                              '$resolvedCount',
-                              'Resolved',
-                              Icons.check_circle_outline_rounded,
-                              const Color(0xFF10B981)),
+                            '$resolvedCount',
+                            'Resolved',
+                            Icons.check_circle_outline_rounded,
+                            const Color(0xFF10B981),
+                            () => _showItemsModal(
+                              'Resolved Items',
+                              _myPosts.where((i) => i.status.toLowerCase() == 'resolved').toList(),
+                            ),
+                          ),
                         ],
                       ),
                       const SizedBox(height: 22),
@@ -575,10 +667,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         onTap: () =>
                             Navigator.pushNamed(context, AppRoutes.myClaims),
                       ),
+                      _buildFigmaTile(
+                        icon: Icons.bookmark_border_rounded,
+                        iconBg: const Color(0xFFEEF2FF),
+                        iconColor: const Color(0xFF4F46E5),
+                        title: 'Saved Items',
+                        onTap: () =>
+                            Navigator.pushNamed(context, AppRoutes.savedItems),
+                      ),
 
                       const SizedBox(height: 20),
 
-                      // CAMPUS ADMIN PORTAL Section (ONLY when profiles.role == 'admin')
+                      // CAMPUS ADMIN PORTAL Section
                       if (isAdmin) ...[
                         Text(
                           'ADMINISTRATION & GOVERNANCE',
@@ -643,13 +743,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           await AuthService().signOut();
                           if (context.mounted) {
                             Navigator.pushNamedAndRemoveUntil(
-                              context,
-                              AppRoutes.login,
-                              (route) => false,
-                            );
+                                context, AppRoutes.login, (route) => false);
                           }
                         },
                       ),
+
                       const SizedBox(height: 20),
                     ],
                   ),
@@ -660,49 +758,53 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Widget _buildStatCard(
-      String value, String label, IconData icon, Color color) {
+      String value, String label, IconData icon, Color color, VoidCallback onTap) {
     return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: AppTheme.borderSubtle),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x06000000),
-              blurRadius: 10,
-              offset: Offset(0, 3),
-            )
-          ],
-        ),
-        child: Column(
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon, size: 16, color: color),
-                const SizedBox(width: 4),
-                Text(
-                  value,
-                  style: GoogleFonts.outfit(
-                    color: AppTheme.textMain,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppTheme.borderSubtle),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x06000000),
+                blurRadius: 10,
+                offset: Offset(0, 3),
+              )
+            ],
+          ),
+          child: Column(
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, size: 16, color: color),
+                  const SizedBox(width: 4),
+                  Text(
+                    value,
+                    style: GoogleFonts.outfit(
+                      color: AppTheme.textMain,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: GoogleFonts.inter(
-                color: AppTheme.textMuted,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
+                ],
               ),
-            ),
-          ],
+              const SizedBox(height: 4),
+              Text(
+                label,
+                style: GoogleFonts.inter(
+                  color: AppTheme.textMuted,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -719,6 +821,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     Color? titleColor,
     required VoidCallback onTap,
   }) {
+    // ...
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(

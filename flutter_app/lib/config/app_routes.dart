@@ -27,6 +27,7 @@ class AppRoutes {
   static const String reportItem = '/report-item';
   static const String editItem = '/edit-item';
   static const String myPosts = '/my-posts';
+  static const String savedItems = '/saved';
   static const String submitClaim = '/submit-claim';
   static const String myClaims = '/my-claims';
   static const String profile = '/profile';
@@ -48,6 +49,7 @@ class AppRoutes {
       itemDetail: (context) => const ItemDetailScreen(),
       reportItem: (context) => const ReportItemScreen(),
       myPosts: (context) => const MyPostsScreen(),
+      savedItems: (context) => const MainNavigationScreen(initialIndex: 1),
       submitClaim: (context) => const SubmitClaimScreen(),
       myClaims: (context) => const MyClaimsScreen(),
       profile: (context) => const ProfileScreen(),

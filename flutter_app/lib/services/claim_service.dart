@@ -9,6 +9,9 @@ import 'supabase_client.dart';
 class ClaimService {
   static String friendlyError(Object e) {
     debugPrint('ClaimService error [${e.runtimeType}]: $e');
+    if (kDebugMode) {
+      return 'Error: $e';
+    }
     if (e is PostgrestException) {
       final msg = e.message.toLowerCase();
       if (e.code == '23505' ||
@@ -24,6 +27,7 @@ class ClaimService {
     }
     return 'Could not submit your claim. Please try again.';
   }
+
   Future<void> submitClaim({
     required String itemId, required String description, XFile? evidence,
   }) async {
@@ -34,6 +38,7 @@ class ClaimService {
     }
     await supabase.from('claims').insert({
       'item_id': itemId,
+      'claimant_id': currentUid,
       'ownership_description': description,
       'evidence_path': path,
     });
